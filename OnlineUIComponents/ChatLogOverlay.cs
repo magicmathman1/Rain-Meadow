@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Menu;
 using Menu.Remix.MixedUI;
+using RainMeadow.OnlineUIComponents.Chat;
 using RainMeadow.UI.Components;
 using UnityEngine;
 
@@ -10,7 +11,7 @@ namespace RainMeadow
 {
     public class ChatLogOverlay : Menu.Menu
     {
-        public (string, string)[] myChatLog = [];
+        public (string, string, ChatMessageSenderType)[] myChatLog = [];
         public ButtonScroller scroller; //idk, makes things easier to manage ;-;
         private ChatHud chatHud;
         private List<float> msgExtents;
@@ -185,9 +186,9 @@ namespace RainMeadow
                 ChatLogManager.UpdatePlayerColors();
                 float desiredXWidth = scroller.size.x - bgSideOffset * 2, xPos = bgSideOffset;
                 var newMessages = chatHud.chatLog.Skip(myChatLog.Length);
-                foreach (var (username, message) in newMessages)
+                foreach (var (username, message, senderType) in newMessages)
                 {
-                    bool isSystemMessage = username is null or "";
+                    bool isSystemMessage = senderType is ChatMessageSenderType.System;
                     List<string> splitMessages = [.. MenuHelpers.SmartSplitIntoFixedStrings($"{message}", desiredXWidth - (isSystemMessage ? 0 : LabelTest.GetWidth($"{username}: ", false)), 1, out string remainingMessage)];
                     splitMessages.AddRange(MenuHelpers.SmartSplitIntoStrings(remainingMessage, desiredXWidth));
                     for (int i = 0; i < splitMessages.Count; i++)

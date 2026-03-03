@@ -3,12 +3,13 @@ using Menu.Remix.MixedUI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RainMeadow.OnlineUIComponents.Chat;
 using RWCustom;
 using UnityEngine;
 
 namespace RainMeadow
 {
-    public class StoryOnlineMenu : SlugcatSelectMenu, IChatSubscriber
+    public class StoryOnlineMenu : SlugcatSelectMenu
     {
         //private CheckBox clientWantsToOverwriteSave;
         private CheckBox friendlyFire;
@@ -27,7 +28,7 @@ namespace RainMeadow
         private const int maxVisibleMessages = 13;
         //Chat variables
         private List<MenuObject> chatSubObjects = [];
-        private List<(string, string)> chatLog = [];
+        private List<(string, string, ChatMessageSenderType)> chatLog = [];
         private int currentLogIndex = 0;
         private bool isChatToggled = false;
         private ChatTextBox chatTextBox;
@@ -124,7 +125,7 @@ namespace RainMeadow
             MatchmakingManager.OnPlayerListReceived += OnlineManager_OnPlayerListReceived;
 
             ChatTextBox.OnShutDownRequest += ResetChatInput;
-            ChatLogManager.Subscribe(this);
+            ChatLogManager.MessageReceived += AddMessage;
         }
 
         public void SetupSelectableSlugcats()
@@ -454,7 +455,7 @@ namespace RainMeadow
             this.isChatToggled = false;
             ResetChatInput(); //ensure chat input is properly shutdown
             ChatTextBox.OnShutDownRequest -= ResetChatInput;
-            ChatLogManager.Unsubscribe(this);
+            ChatLogManager.MessageReceived -= AddMessage;
 
             RainMeadow.DebugMe();
             if ((manager.upcomingProcess != ProcessManager.ProcessID.Game) &&
@@ -696,16 +697,36 @@ namespace RainMeadow
             }
         }
 
-        public void AddMessage(string user, string message)
+        public void AddMessage(ChatMessagePayload payload)
         {
-            if (OnlineManager.lobby == null) return;
-            if (OnlineManager.lobby.gameMode.mutedPlayers.Contains(user)) return;
-            MatchmakingManager.currentInstance.FilterMessage(ref message);
-            if (RainMeadow.rainMeadowOptions.ChatPing.Value && !string.IsNullOrEmpty(user) && user != OnlineManager.mePlayer.id.GetPersonaName() && message.IndexOf(OnlineManager.mePlayer.id.DisplayName, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (OnlineManager.lobby is null) return;
+            
+            // Separate system message handling from user messages (players, spectators, etc..)
+            if (payload.SenderType is ChatMessageSenderType.System) 
             {
-                manager.menuMic.PlaySound(RainMeadow.Ext_SoundID.RM_Slugcat_Call, 0f, 1f, 0f);
+                chatLog.Add(("", payload.Message, ChatMessageSenderType.System));
             }
-            this.chatLog.Add((user, message));
+            else 
+            {
+                // Sender should not be null, but this satisfies the null-checker anyway
+                if (payload.Sender is null) return;
+                
+                if (OnlineManager.lobby.gameMode.mutedPlayers.Contains(payload.Sender.id.name)) return;
+                
+                // Steam chat filtering 
+                MatchmakingManager.currentInstance.FilterMessage(ref payload.Message);
+
+                // If I have pings enabled, and was pinged by someone other than myself, play ping sound
+                if (
+                    RainMeadow.rainMeadowOptions.ChatPing.Value &&
+                    payload.Sender != OnlineManager.mePlayer &&
+                    ChatLogManager.IsMentioned(OnlineManager.mePlayer, payload.Message)
+                )
+                    manager.menuMic.PlaySound(RainMeadow.Ext_SoundID.RM_Slugcat_Call, 0f, 1f, 0f);
+                
+                chatLog.Add((payload.Sender.id.GetPersonaName(), payload.Message, ChatMessageSenderType.User));
+            }
+            
             this.UpdateLogDisplay();
         }
 
@@ -757,11 +778,11 @@ namespace RainMeadow
 
                 float yOffSet = 0;
                 var visibleLog = chatLog.Skip(startIndex).Take(maxVisibleMessages);
-                foreach (var (username, message) in visibleLog)
+                foreach (var (username, message, senderType) in visibleLog)
                 {
-                    if (username is null or "")
+                    if (senderType is ChatMessageSenderType.System)
                     {
-                        // system message
+                        // System message
                         var messageLabel = new MenuLabel(this, pages[0], message,
                             new Vector2(1366f - manager.rainWorld.screenSize.x - 660f, 330f - yOffSet),
                             new Vector2(manager.rainWorld.screenSize.x, 30f), false);
@@ -770,8 +791,9 @@ namespace RainMeadow
                         chatSubObjects.Add(messageLabel);
                         pages[0].subObjects.Add(messageLabel);
                     }
-                    else
+                    else if (senderType is ChatMessageSenderType.User)
                     {
+                        // User message
                         var color = ChatLogManager.GetDisplayPlayerColor(username);
 
                         var usernameLabel = new MenuLabel(this, pages[0], username,

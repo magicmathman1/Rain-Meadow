@@ -24,7 +24,7 @@ namespace RainMeadow
         public static float lastReceive;
         public static OnlinePlayer mePlayer;
         public static List<OnlinePlayer> players;
-        public static Lobby lobby;
+        public static Lobby? lobby;
 
         public static LobbyInfo currentlyJoiningLobby;
         public int milisecondsPerFrame;

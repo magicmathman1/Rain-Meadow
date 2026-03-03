@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using HUD;
+using RainMeadow.OnlineUIComponents.Chat;
 using Rewired;
 using RWCustom;
 using UnityEngine;
 
 namespace RainMeadow
 {
-    public class ChatHud : HudPart, IChatSubscriber
+    public class ChatHud : HudPart
     {
         private TextPrompt textPrompt;
         public RoomCamera camera;
@@ -17,7 +18,7 @@ namespace RainMeadow
         public bool chatInputActive => chatInputOverlay is not null;
         public bool showChatLog = false;
 
-        public List<(string, string)> chatLog = new();
+        public List<(string, string, ChatMessageSenderType)> chatLog = new();
         public float logScrollPos;
 
         public bool Active => game.processActive;
@@ -33,8 +34,8 @@ namespace RainMeadow
             textPrompt = hud.textPrompt;
             this.camera = camera;
             game = camera.game;
-
-            ChatLogManager.Subscribe(this);
+            
+            ChatLogManager.MessageReceived += OnMessageReceived;
             if (!ChatLogManager.shownChatTutorial)
             {
                 hud.textPrompt.AddMessage(hud.rainWorld.inGameTranslator.Translate("Press '") + (RainMeadow.rainMeadowOptions.ChatButtonKey.Value) + hud.rainWorld.inGameTranslator.Translate("' to chat, press '") + (RainMeadow.rainMeadowOptions.ChatLogKey.Value) + hud.rainWorld.inGameTranslator.Translate("' to toggle the chat log"), 60, 320, true, true);
@@ -51,18 +52,32 @@ namespace RainMeadow
             ChatTextBox.OnShutDownRequest += ShutDownChatInput;
         }
 
-        public void AddMessage(string user, string message)
-        {
-            if (!Active) return;
-            if (OnlineManager.lobby == null) return;
-
-            if (OnlineManager.lobby.gameMode.mutedPlayers.Contains(user)) return;
-            MatchmakingManager.currentInstance.FilterMessage(ref message);
-            if (RainMeadow.rainMeadowOptions.ChatPing.Value && !string.IsNullOrEmpty(user) && user != OnlineManager.mePlayer.id.GetPersonaName() && message.IndexOf(OnlineManager.mePlayer.id.DisplayName, StringComparison.OrdinalIgnoreCase) >= 0)
+        public void OnMessageReceived(ChatMessagePayload payload) {
+            if (!Active || OnlineManager.lobby is null) return;
+            
+            // Separate system message handling from user messages (players, spectators, etc..)
+            if (payload.SenderType is ChatMessageSenderType.System) 
+                chatLog.Add(("", payload.Message, ChatMessageSenderType.System));
+            else 
             {
-                camera.virtualMicrophone.PlaySound(RainMeadow.Ext_SoundID.RM_Slugcat_Call, 0, 1f, 1f);
+                // Sender should not be null, but this satisfies the null-checker anyway
+                if (payload.Sender is null) return;
+                
+                if (OnlineManager.lobby.gameMode.mutedPlayers.Contains(payload.Sender.id.name)) return;
+                
+                MatchmakingManager.currentInstance.FilterMessage(ref payload.Message);
+
+                // If I have pings enabled, and was pinged by someone other than myself, play ping sound
+                if (
+                    RainMeadow.rainMeadowOptions.ChatPing.Value &&
+                    payload.Sender != OnlineManager.mePlayer &&
+                    ChatLogManager.IsMentioned(OnlineManager.mePlayer, payload.Message)
+                )
+                    camera.virtualMicrophone.PlaySound(RainMeadow.Ext_SoundID.RM_Slugcat_Call, 0, 1f, 1f);
+                
+                chatLog.Add((payload.Sender.id.GetPersonaName(), payload.Message, ChatMessageSenderType.User));
             }
-            chatLog.Add((user, message));
+            
             if (chatLogOverlay != null)
             {
                 bool shouldGoDown = chatLogOverlay.scroller.DownScrollOffset == chatLogOverlay.scroller.MaxDownScroll;
@@ -70,7 +85,7 @@ namespace RainMeadow
                 if (shouldGoDown) chatLogOverlay.scroller.scrollOffset = chatLogOverlay.scroller.DownScrollOffset = chatLogOverlay.scroller.MaxDownScroll;
             }
         }
-
+        
         public override void Draw(float timeStacker)
         {
             base.Draw(timeStacker);
@@ -151,7 +166,7 @@ namespace RainMeadow
             if (chatInputOverlay != null) ShutDownChatInput();
             if (chatLogOverlay != null) ShutDownChatLog();
             ChatTextBox.OnShutDownRequest -= ShutDownChatInput;
-            ChatLogManager.Unsubscribe(this);
+            ChatLogManager.MessageReceived -= OnMessageReceived;
         }
         public override void ClearSprites()
         {

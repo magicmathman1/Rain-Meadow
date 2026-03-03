@@ -113,7 +113,7 @@ public class ArenaOnlineLobbyMenu : SmartMenu
             painCatName,
             painCatIndex
         );
-        ChatLogManager.Subscribe(arenaMainLobbyPage.chatMenuBox);
+        ChatLogManager.MessageReceived += arenaMainLobbyPage.chatMenuBox.OnMessageReceived;
         mainPage.SafeAddSubobjects(competitiveShadow, competitiveTitle, arenaMainLobbyPage);
         slugcatSelectPage.SafeAddSubobjects(arenaSlugcatSelectPage);
         Arena.ResetOnReturnMenu(manager);
@@ -356,7 +356,7 @@ public class ArenaOnlineLobbyMenu : SmartMenu
         if (RainMeadow.isArenaMode(out _))
             Arena.externalArenaGameMode?.OnUIShutDown(this);
         arenaMainLobbyPage.chatMenuBox.chatTypingBox.DelayedUnload(0.1f);
-        ChatLogManager.Unsubscribe(arenaMainLobbyPage.chatMenuBox);
+        ChatLogManager.MessageReceived -= arenaMainLobbyPage.chatMenuBox.OnMessageReceived;
 
         bool owner = OnlineManager.lobby?.isOwner == true;
         if (owner)

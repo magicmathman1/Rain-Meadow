@@ -178,7 +178,7 @@ namespace RainMeadow
                 RainMeadow.Error($"Error: {player} tried sending a chat message longer than what is allowed. Message will not be displayed. {message.Length}/{ChatTextBox.textLimit}");
                 return;
             }
-            ChatLogManager.LogMessage($"{player.id.GetPersonaName()}", $"{message}");
+            ChatLogManager.LogMessage(player, $"{message}");
         }
         public virtual void FilterMessage(ref string message) { }
         public virtual string FilterTeamName(string name)
